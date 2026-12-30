@@ -75,3 +75,7 @@ Example:
 gcc -O3 -std=gnu11 -fopenmp skinny64_max_deviation.c -lquadmath -lm -o skinny64_max_deviation
 ./skinny64_max_deviation
 ```
+
+## License
+
+MIT License; see [LICENSE](LICENSE).
