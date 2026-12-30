@@ -2,7 +2,7 @@
  * Midori64: truncated differentials with the smallest data complexity (double precision).
  * Build: gcc -O3 -march=native -std=gnu11 -fopenmp midori64_min_data_double.c -lm -o midori64_min_data_double
  * ROUNDS is the number of rounds with MixColumns (r-round Midori64: ROUNDS = r - 1).
- * Pattern encoding: cell i corresponds to bit i.
+ * Pattern encoding: cell i corresponds to bit 15 - i.
  * Success probabilities: alpha = beta = 0.05.
  */
 
@@ -111,8 +111,8 @@ static void init(void)
     for (unsigned m = 0; m < S; m++) {
         unsigned p = 0;
         for (int i = 0; i < 16; i++)
-            if (m & (1u << dest[i]))
-                p |= 1u << i;
+            if (m & (1u << (15 - dest[i])))
+                p |= 1u << (15 - i);
         perm[m] = (uint16_t)p;
         int k = __builtin_popcount(m);
         pr[m] = pow(15.0 / 16.0, k) * pow(1.0 / 16.0, 16 - k) / (1.0 - 0x1p-64);
