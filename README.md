@@ -2,7 +2,7 @@
 
 Source code for the paper
 
-> C. Balıkçı and O. Kara, *Efficient Column-wise Algorithms for Truncated Differential Probabilities:  Applications to Midori, SKINNY, and CRAFT*.
+> C. Balıkçı and O. Kara, *Efficient Column-wise Algorithms for Truncated Differential Probabilities: Applications to Midori, SKINNY, and CRAFT*.
 
 The repository contains the search algorithms used to compute truncated differential probabilities (Algorithms 1 and 3 of the paper and the searches built on them) and the experimental distinguishing and key-recovery attacks.
 
