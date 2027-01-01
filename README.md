@@ -4,7 +4,7 @@ Source code for the paper
 
 > C. Balıkçı and O. Kara, *Efficient Column-wise Algorithms for Truncated Differential Probabilities:  Applications to Midori, SKINNY, and CRAFT*.
 
-The repository contains the search algorithms used to compute truncated differential probabilities (Algorithms 1 and 2 of the paper and the searches built on them) and the experimental distinguishing and key-recovery attacks.
+The repository contains the search algorithms used to compute truncated differential probabilities (Algorithms 1 and 3 of the paper and the searches built on them) and the experimental distinguishing and key-recovery attacks.
 
 ## Repository layout
 
@@ -29,7 +29,7 @@ The same file names are used for every cipher (`<cipher>` is `midori64`, `midori
 |---|---|
 | `<cipher>_pair_probability.c` | Probability Pa of one truncated differential, computed with the meet-in-the-middle method (Algorithm 1) and checked against a forward-only computation. Input and output patterns are set in `main()`. |
 | `<cipher>_pair_probability_trails.c` | Same as above, and additionally lists the ten most probable truncated characteristics and their share of Pa. |
-| `<cipher>_max_deviation.c` | Search over all 65535 × 65535 input/output patterns (Algorithm 2), ranked by \|Pa/Pr − 1\|, in IEEE binary128. |
+| `<cipher>_max_deviation.c` | Search over all 65535 × 65535 input/output patterns (Algorithm 3), ranked by \|Pa/Pr − 1\|, in IEEE binary128. |
 | `<cipher>_max_deviation_double.c` | Same search in double precision (faster, top 40 only). |
 | `<cipher>_min_data.c` | Search over all patterns ranked by the data complexity of the distinguisher (binary128). |
 | `midori128_min_data_mpfr.c`, `skinny128_min_data_mpfr.c` | Same, with 256-bit MPFR arithmetic for the 128-bit ciphers. |
