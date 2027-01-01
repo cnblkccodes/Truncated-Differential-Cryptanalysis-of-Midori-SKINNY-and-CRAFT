@@ -16,7 +16,7 @@
 #include <quadmath.h>
 
 #ifndef ROUNDS
-#define ROUNDS 15
+#define ROUNDS 16
 #endif
 #define S 65536u
 #define MAX_OUT_PER_IN 8
@@ -194,6 +194,50 @@ static void column_backward(const __float128 *src, __float128 *dst, int c)
     }
 }
 
+/* Path counting: the same dynamic programming with every nonzero transition weighted by one. */
+static void column_forward_count(const uint64_t *src, uint64_t *dst, int c)
+{
+    unsigned shift = 4u * (unsigned)c, stride = 1u << shift;
+
+    for (unsigned base = 0; base < S; base += 16u * stride) {
+        for (unsigned off = 0; off < stride; off++) {
+            uint64_t v[16] = {0};
+            for (unsigned a = 0; a < 16; a++) {
+                uint64_t x = src[base + off + (a << shift)];
+                if (x == 0)
+                    continue;
+                for (unsigned k = 0; k < counts[a]; k++) {
+                    unsigned b = outs[a][k];
+                    v[b] += x;
+                }
+            }
+            for (unsigned b = 0; b < 16; b++)
+                dst[base + off + (b << shift)] = v[b];
+        }
+    }
+}
+
+static void column_backward_count(const uint64_t *src, uint64_t *dst, int c)
+{
+    unsigned shift = 4u * (unsigned)c, stride = 1u << shift;
+
+    for (unsigned base = 0; base < S; base += 16u * stride) {
+        for (unsigned off = 0; off < stride; off++) {
+            uint64_t v[16] = {0};
+            for (unsigned a = 0; a < 16; a++) {
+                uint64_t z = 0;
+                for (unsigned k = 0; k < counts[a]; k++) {
+                    unsigned b = outs[a][k];
+                    z += src[base + off + (b << shift)];
+                }
+                v[a] = z;
+            }
+            for (unsigned a = 0; a < 16; a++)
+                dst[base + off + (a << shift)] = v[a];
+        }
+    }
+}
+
 /* One forward round: MC, then PN if with_pn is set. */
 static void forward_round(__float128 *d, __float128 *t, int with_pn)
 {
@@ -226,6 +270,40 @@ static void backward_round(__float128 *d, __float128 *t, int with_pn)
     column_backward(d, t, 2);
     column_backward(t, d, 1);
     column_backward(d, t, 0);
+    for (unsigned m = 0; m < S; m++)
+        d[unpack[m]] = t[m];
+}
+
+static void forward_round_count(uint64_t *d, uint64_t *t, int with_pn)
+{
+    for (unsigned m = 0; m < S; m++)
+        t[pack[m]] = d[m];
+    column_forward_count(t, d, 0);
+    column_forward_count(d, t, 1);
+    column_forward_count(t, d, 2);
+    column_forward_count(d, t, 3);
+    if (with_pn) {
+        for (unsigned m = 0; m < S; m++)
+            d[perm[unpack[m]]] = t[m];
+    } else {
+        for (unsigned m = 0; m < S; m++)
+            d[unpack[m]] = t[m];
+    }
+}
+
+static void backward_round_count(uint64_t *d, uint64_t *t, int with_pn)
+{
+    if (with_pn) {
+        for (unsigned m = 0; m < S; m++)
+            t[pack[invperm[m]]] = d[m];
+    } else {
+        for (unsigned m = 0; m < S; m++)
+            t[pack[m]] = d[m];
+    }
+    column_backward_count(t, d, 3);
+    column_backward_count(d, t, 2);
+    column_backward_count(t, d, 1);
+    column_backward_count(d, t, 0);
     for (unsigned m = 0; m < S; m++)
         d[unpack[m]] = t[m];
 }
@@ -273,13 +351,13 @@ int main(void)
     /* Input and output active cells (0..15, left to right). */
     state_t in = {0};
     in.active[3] = 1;
-    in.active[4] = 1;
-    in.active[5] = 1;
+    in.active[11] = 1;
+
 
     state_t tgt = {0};
+    tgt.active[1] = 1;
     tgt.active[9] = 1;
-    tgt.active[10] = 1;
-    tgt.active[14] = 1;
+
 
     uint16_t input = 0, target = 0;
     for (int i = 0; i < 16; i++) {
@@ -311,6 +389,21 @@ int main(void)
         }
     }
 
+    uint64_t *cf = calloc(S, sizeof(*cf)), *cb = calloc(S, sizeof(*cb)), *ct = malloc(S * sizeof(*ct));
+    if (!cf || !cb || !ct) {
+        perror("allocation");
+        return 2;
+    }
+    cf[input] = 1;
+    cb[target] = 1;
+    for (int r = 1; r <= split; r++)
+        forward_round_count(cf, ct, round_has_pn(r, total_rounds));
+    for (int r = total_rounds; r > split; r--)
+        backward_round_count(cb, ct, round_has_pn(r, total_rounds));
+    uint64_t paths = 0;
+    for (unsigned m = 0; m < S; m++)
+        paths += cf[m] * cb[m];
+
     int npn = 0;
     for (int r = 1; r <= total_rounds; r++)
         npn += round_has_pn(r, total_rounds);
@@ -326,6 +419,7 @@ int main(void)
         if (tgt.active[i])
             printf(" %d", i);
     printf("\nMatching intermediate masks: %u\n", matched);
+    printf("Contributing paths: %llu\n", (unsigned long long)paths);
     showq("MITM probability: ", probability);
     showlog("MITM log2(Pa): ", probability);
 
@@ -340,5 +434,8 @@ int main(void)
     free(f);
     free(b);
     free(t);
+    free(cf);
+    free(cb);
+    free(ct);
     return 0;
 }
