@@ -231,6 +231,84 @@ static void backward_round(__float128 *d, __float128 *t, int with_pn)
         d[unpack[m]] = t[m];
 }
 
+/* Path counting: the same dynamic programming with every nonzero transition weighted by one. */
+static void column_forward_count(const uint64_t *src, uint64_t *dst, int c)
+{
+    unsigned shift = 4u * (unsigned)c, stride = 1u << shift;
+
+    for (unsigned base = 0; base < S; base += 16u * stride) {
+        for (unsigned off = 0; off < stride; off++) {
+            uint64_t v[16] = {0};
+            for (unsigned a = 0; a < 16; a++) {
+                uint64_t x = src[base + off + (a << shift)];
+                if (x == 0)
+                    continue;
+                for (unsigned k = 0; k < counts[a]; k++) {
+                    unsigned b = outs[a][k];
+                    v[b] += x;
+                }
+            }
+            for (unsigned b = 0; b < 16; b++)
+                dst[base + off + (b << shift)] = v[b];
+        }
+    }
+}
+
+static void column_backward_count(const uint64_t *src, uint64_t *dst, int c)
+{
+    unsigned shift = 4u * (unsigned)c, stride = 1u << shift;
+
+    for (unsigned base = 0; base < S; base += 16u * stride) {
+        for (unsigned off = 0; off < stride; off++) {
+            uint64_t v[16] = {0};
+            for (unsigned a = 0; a < 16; a++) {
+                uint64_t z = 0;
+                for (unsigned k = 0; k < counts[a]; k++) {
+                    unsigned b = outs[a][k];
+                    z += src[base + off + (b << shift)];
+                }
+                v[a] = z;
+            }
+            for (unsigned a = 0; a < 16; a++)
+                dst[base + off + (a << shift)] = v[a];
+        }
+    }
+}
+
+static void forward_round_count(uint64_t *d, uint64_t *t, int with_pn)
+{
+    for (unsigned m = 0; m < S; m++)
+        t[pack[m]] = d[m];
+    column_forward_count(t, d, 0);
+    column_forward_count(d, t, 1);
+    column_forward_count(t, d, 2);
+    column_forward_count(d, t, 3);
+    if (with_pn) {
+        for (unsigned m = 0; m < S; m++)
+            d[perm[unpack[m]]] = t[m];
+    } else {
+        for (unsigned m = 0; m < S; m++)
+            d[unpack[m]] = t[m];
+    }
+}
+
+static void backward_round_count(uint64_t *d, uint64_t *t, int with_pn)
+{
+    if (with_pn) {
+        for (unsigned m = 0; m < S; m++)
+            t[pack[invperm[m]]] = d[m];
+    } else {
+        for (unsigned m = 0; m < S; m++)
+            t[pack[m]] = d[m];
+    }
+    column_backward_count(t, d, 3);
+    column_backward_count(d, t, 2);
+    column_backward_count(t, d, 1);
+    column_backward_count(d, t, 0);
+    for (unsigned m = 0; m < S; m++)
+        d[unpack[m]] = t[m];
+}
+
 /* Round r (1..total) has PN, except the last round. */
 static int round_has_pn(int r, int total)
 {
@@ -462,6 +540,21 @@ int main(void)
         }
     }
 
+    uint64_t *cf = calloc(S, sizeof(*cf)), *cb = calloc(S, sizeof(*cb)), *ct = malloc(S * sizeof(*ct));
+    if (!cf || !cb || !ct) {
+        perror("allocation");
+        return 2;
+    }
+    cf[input] = 1;
+    cb[target] = 1;
+    for (int r = 1; r <= split; r++)
+        forward_round_count(cf, ct, round_has_pn(r, total_rounds));
+    for (int r = total_rounds; r > split; r--)
+        backward_round_count(cb, ct, round_has_pn(r, total_rounds));
+    uint64_t paths = 0;
+    for (unsigned m = 0; m < S; m++)
+        paths += cf[m] * cb[m];
+
     int npn = 0;
     for (int r = 1; r <= total_rounds; r++)
         npn += round_has_pn(r, total_rounds);
@@ -477,6 +570,7 @@ int main(void)
         if (tgt.active[i])
             printf(" %d", i);
     printf("\nMatching intermediate masks: %u\n", matched);
+    printf("Contributing paths: %llu\n", (unsigned long long)paths);
     showq("MITM probability: ", probability);
     showlog("MITM log2(Pa): ", probability);
 
@@ -488,6 +582,9 @@ int main(void)
     showlog("Forward-only log2(Pa): ", f[target]);
     showq("Absolute difference: ", fabsq(probability - f[target]));
     print_top_trails(total_rounds, input, target, split, probability);
+    free(cf);
+    free(cb);
+    free(ct);
     free(f);
     free(b);
     free(t);
